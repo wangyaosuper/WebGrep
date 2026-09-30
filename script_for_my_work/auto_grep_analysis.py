@@ -20,14 +20,15 @@ auto_grep_analysis.py - 一键完成新闻抓取、分析、重命名和PDF生�
     6. 对 dedup txt 文件进行 zip 压缩
 """
 
-import sys
-import os
-import subprocess
+import argparse
 import glob
+import os
 import re
+import shutil
+import subprocess
+import sys
 import time
 from datetime import datetime
-import shutil
 
 
 def parse_date_arg(date_str):
@@ -421,12 +422,37 @@ def main():
             confirm_continue("✅ 归档历史txt拷贝完成，请确认输出无误后再开始抓取新闻（Step 1）")
 
     # ===== Step 1: 调用 WebGrep.py 抓取新闻 =====
-    webgrep_script = os.path.join(project_root, "WebGrep.py")
-    cmd_grep = [sys.executable, webgrep_script, "--dir", cache_dir, "--after", after_date]
+    print()
+    print("=" * 60)
+    print(f"📌 Step 1/5: 抓取新闻 (WebGrep.py via run_webgrep)")
+    print("=" * 60)
+    sys.path.insert(0, project_root)
+    from WebGrep import run_webgrep  # noqa: E402 (动态插入 sys.path 后导入)
     grep_start_ts = time.time()
-    if not run_command(cmd_grep, "Step 1/5: 抓取新闻 (WebGrep.py)"):
+    search_bases = [os.getcwd(), project_root, script_dir]
+    resolved_cache_dir = cache_dir
+    if not os.path.isabs(resolved_cache_dir):
+        resolved_cache_dir = resolve_path(cache_dir, search_bases)
+    webgrep_res = run_webgrep(
+        directory=resolved_cache_dir,
+        after=after_date,
+        work_dir=work_dir,
+    )
+    if webgrep_res.get("output_file") is None and not webgrep_res.get("news_count"):
         print("❌ 新闻抓取失败，流程终止")
+        print(f"   run_webgrep 返回: {webgrep_res}")
         sys.exit(1)
+
+    output_base_dir = work_dir
+    if webgrep_res.get("output_file"):
+        output_base_dir = os.path.dirname(webgrep_res["output_file"]) or work_dir
+    recent_news_outputs = find_recent_files_by_pattern(output_base_dir, "news_output_*.txt", grep_start_ts)
+    if webgrep_res.get("output_file") and os.path.exists(webgrep_res["output_file"]):
+        news_output_file = webgrep_res["output_file"]
+    elif recent_news_outputs:
+        news_output_file = recent_news_outputs[-1]
+    else:
+        news_output_file = None
 
     # ===== Step 2: 找到最新生成的 dedup 文件 =====
     print()
@@ -452,32 +478,49 @@ def main():
     else:
         print(f"✅ 找到去重文件: {dedup_file}")
 
-    output_base_dir = os.path.dirname(dedup_file) or work_dir
-    news_output_file = get_news_output_path_from_analysis_input(dedup_file)
     if not (news_output_file and os.path.exists(news_output_file)):
         recent_news = find_recent_files_by_pattern(output_base_dir, "news_output_*.txt", grep_start_ts)
         if recent_news:
             news_output_file = recent_news[-1]
-        else:
-            news_output_file = None
     concat_files = find_recent_files_by_pattern(output_base_dir, "CONCAT_news_summary_*.txt", grep_start_ts)
 
     # ===== Step 3: 调用 AnalysisGrepOutput.py 分析新闻 =====
-    analysis_script = os.path.join(project_root, "AnalysisGrepOutput.py")
     prompt_file = args.prompt_file
     model = args.model
-    cmd_analysis = [
-        sys.executable, analysis_script,
-        dedup_file,
-        "--prompt-file", prompt_file,
-        "--model", model
-    ]
-    if args.custom_requirement:
-        cmd_analysis.extend(["--custom-requirement", args.custom_requirement])
+    print()
+    print("=" * 60)
+    print(f"📌 Step 3/5: 分析新闻 (AnalysisGrepOutput.py via run_analysis)")
+    print("=" * 60)
+    print(f"🔧 输入文件: {dedup_file}")
+    print(f"🔧 提示词: {prompt_file}")
+    print(f"🔧 模型: {model}")
+    print(f"🔧 定制要求: {args.custom_requirement}")
+    print(f"🔧 上周报告: {args.old_report}")
+    print("=" * 60)
+
+    from AnalysisGrepOutput import run_analysis  # noqa: E402 (动态插入 sys.path 后导入)
+
+    search_bases_prompt = [os.getcwd(), project_root, script_dir]
+    resolved_prompt_file = prompt_file
+    if not os.path.isabs(resolved_prompt_file):
+        resolved_prompt_file = resolve_path(prompt_file, search_bases_prompt)
+
+    resolved_old_report = None
     if args.old_report:
-        cmd_analysis.extend(["--old-report", args.old_report])
-    if not run_command(cmd_analysis, "Step 3/5: 分析新闻 (AnalysisGrepOutput.py)"):
+        resolved_old_report = args.old_report
+        if not os.path.isabs(resolved_old_report):
+            resolved_old_report = resolve_path(args.old_report, search_bases_prompt)
+
+    analysis_res = run_analysis(
+        input_file=dedup_file,
+        prompt_file=resolved_prompt_file,
+        model=model,
+        custom_requirement=args.custom_requirement,
+        old_report=resolved_old_report,
+    )
+    if not analysis_res.get("success"):
         print("❌ 新闻分析失败，流程终止")
+        print(f"   run_analysis 返回: {analysis_res}")
         sys.exit(1)
 
     # ===== Step 4: 重命名分析结果文件 =====

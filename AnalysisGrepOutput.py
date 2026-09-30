@@ -1,7 +1,9 @@
-import sys
+import argparse
 import os
 import re
-import argparse
+import sys
+from typing import Optional
+
 from dashscope import Generation
 import dashscope
 from openai import OpenAI
@@ -284,39 +286,57 @@ def main():
         return
 
     args = parser.parse_args()
-    input_file = args.input_file
-    prompt_file = args.prompt_file
-    model = args.model
-    custom_requirement = args.custom_requirement
-    old_report_file = args.old_report
+    run_analysis(
+        input_file=args.input_file,
+        prompt_file=args.prompt_file,
+        model=args.model,
+        custom_requirement=args.custom_requirement,
+        old_report=args.old_report,
+    )
+
+
+def run_analysis(input_file, prompt_file, model='qwen-plus', custom_requirement=None, old_report=None) -> dict:
+    """把 main() 中除了 argparse 的核心逻辑抽离到 run_analysis。
+
+    返回 {"output_file": str, "model_used": str, "success": bool, "error": str|None}。
+    保证既有 DEFAULT_FALLBACK_MODELS 链不被改动。"""
+    result = {"output_file": None, "model_used": None, "success": False, "error": None}
 
     if not os.path.exists(input_file):
-        print(f"错误: 文件 '{input_file}' 不存在")
-        return
+        msg = f"错误: 文件 '{input_file}' 不存在"
+        print(msg)
+        result["error"] = msg
+        return result
 
     print(f"正在解析文件 '{input_file}'...")
     news_list = parse_news_file(input_file)
     print(f"找到 {len(news_list)} 条新闻")
 
     if not news_list:
-        print("未找到任何新闻")
-        return
+        msg = "未找到任何新闻"
+        print(msg)
+        result["error"] = msg
+        return result
 
     if not os.path.exists(prompt_file):
-        print(f"错误: 提示词文件 '{prompt_file}' 不存在")
-        return
+        msg = f"错误: 提示词文件 '{prompt_file}' 不存在"
+        print(msg)
+        result["error"] = msg
+        return result
     print(f"正在加载提示词模板 '{prompt_file}'...")
     try:
         prompt_template = load_prompt_template(prompt_file)
         print("提示词模板加载成功")
     except Exception as e:
-        print(f"错误: 加载提示词模板失败: {str(e)}")
-        return
+        msg = f"错误: 加载提示词模板失败: {str(e)}"
+        print(msg)
+        result["error"] = msg
+        return result
 
     old_report_content = None
-    if old_report_file:
-        print(f"正在加载上一周报告 '{old_report_file}'...")
-        old_report_content = load_old_report(old_report_file)
+    if old_report:
+        print(f"正在加载上一周报告 '{old_report}'...")
+        old_report_content = load_old_report(old_report)
         if old_report_content:
             print("上一周报告加载成功")
 
@@ -325,7 +345,6 @@ def main():
         print(f"用户定制要求: {custom_requirement}")
     prompt = create_analysis_prompt(news_list, custom_requirement, prompt_template, old_report_content, prompt_file)
 
-    # 调用大模型进行分析
     primary_model = model
     fallback_models = []
     for m in DEFAULT_FALLBACK_MODELS:
@@ -356,23 +375,28 @@ def main():
                     print(f"   自动尝试下一个回退模型...")
                     continue
             else:
-                # 非"模型不可用"错误（如网络、限流、prompt 过长）不继续回退
                 print(f"❌ 模型 '{try_model}' 调用失败：{err_msg}")
                 last_exc = e
                 break
 
     if analysis is None or used_model is None:
-        print(f"分析失败: {last_exc}")
-        return
+        msg = f"分析失败: {last_exc}"
+        print(msg)
+        result["error"] = msg
+        return result
 
     if used_model != primary_model:
         print(f"✅ 最终使用回退模型 '{used_model}' 完成分析（原请求模型 '{primary_model}' 不可用）")
 
-    # 保存报告
     output_file = input_file.replace('.txt', '_analysis.md')
     print(f"正在保存报告到 '{output_file}'...")
     save_markdown_report(analysis, output_file)
     print(f"完成! 分析报告已保存到 '{output_file}'")
+
+    result["output_file"] = output_file
+    result["model_used"] = used_model
+    result["success"] = True
+    return result
 
 if __name__ == "__main__":
     main()
