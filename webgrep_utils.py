@@ -327,6 +327,88 @@ def is_title_excluded(
     return False
 
 
+_ERROR_PAGE_TITLE_KEYWORDS = (
+    "Access Denied",
+    "Forbidden",
+    "403 Forbidden",
+    "404 Not Found",
+    "401 Unauthorized",
+    "Permission Denied",
+    "Request Blocked",
+    "Blocked",
+    "Security Check",
+    "Just a moment",
+    "Attention Required",
+    "Cloudflare",
+    "Error 403",
+    "Error 404",
+    "Access to this page is",
+)
+
+_ERROR_PAGE_CONTENT_KEYWORDS = (
+    "don't have permission to access",
+    "do not have permission to access",
+    "you don't have permission",
+    "you do not have permission",
+    "Reference #",
+    "errors.edgesuite.net",
+    "Access Denied",
+    "403 Forbidden",
+    "Forbidden",
+    "Permission denied",
+    "This website is using a security service",
+    "security service to protect itself",
+    "The owner of this website",
+    "Ray ID:",
+    "Error code:",
+    "blocked you from access",
+    "requests from unverified visitors",
+    "verify you are human",
+    "CAPTCHA",
+    "browser will redirect",
+)
+
+
+def is_error_page_title(title):
+    """Return True if ``title`` looks like a CDN/WAF error page title.
+
+    Covers Access Denied / Forbidden / 403 / Cloudflare challenge etc.
+    Used by detail-page extraction to short-circuit invalid content so that
+    the list-page meta cache (title/summary) can be used as fallback.
+    """
+    if not title:
+        return False
+    t = str(title).strip()
+    if not t:
+        return False
+    tl = t.lower()
+    for kw in _ERROR_PAGE_TITLE_KEYWORDS:
+        if kw.lower() in tl:
+            return True
+    return False
+
+
+def is_error_page_content(content):
+    """Return True if ``content`` body contains strong signals of a WAF/CDN
+    error page (Access Denied, Akamai/CloudFront reference numbers, etc).
+    """
+    if not content:
+        return False
+    c = str(content)
+    if len(c) > 2000:
+        c = c[:2000]
+    cl = c.lower()
+    hit = 0
+    for kw in _ERROR_PAGE_CONTENT_KEYWORDS:
+        if kw.lower() in cl:
+            hit += 1
+            if hit >= 2:
+                return True
+    if "access denied" in cl and "permission" in cl:
+        return True
+    return False
+
+
 def parse_time_filter(time_str, end_of_day=False):
     """Parse a --before / --after CLI filter. Supports 'YYYY-MM-DD HH:MM' and 'YYYY-MM-DD'.
 

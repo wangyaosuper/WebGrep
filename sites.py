@@ -12,6 +12,8 @@ from webgrep_utils import (
     _extract_nottesla_row_date,
     _find_ancestor_by_attr,
     is_title_excluded,
+    is_error_page_title,
+    is_error_page_content,
     _extract_body_with_footer_truncation,
     _parse_news_time_str,
 )
@@ -84,6 +86,9 @@ def _extract_title_skeleton(soup, site_config, url=None):
     if title and title_clean_regex:
         for pattern, repl in title_clean_regex:
             title = re.sub(pattern, repl, title, flags=re.I).strip()
+
+    if title and is_error_page_title(title):
+        return None
 
     return title or None
 
@@ -234,6 +239,8 @@ def _extract_content_skeleton(soup, site_config, url=None):
     if content:
         content = re.sub(r"\s+", " ", content).strip()
         if len(content) < 50:
+            content = None
+        elif is_error_page_content(content):
             content = None
     return content
 

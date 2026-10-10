@@ -22,7 +22,7 @@ from urllib3.util.retry import Retry
 from OutputReport import parse_news_file, analyze_news, generate_report
 from sites import SITE_REGISTRY, detect_site, extract_title_for, extract_time_for, extract_content_for, extract_list_for
 from webgrep_utils import *
-from webgrep_utils import _create_retry_session
+from webgrep_utils import _create_retry_session, is_error_page_title, is_error_page_content
 
 
 @dataclass
@@ -398,7 +398,7 @@ def extract_news_content(url):
                 title = title_elem.get_text().strip()
 
         need_skip_sites = ('autonews', 'electrek', 'insideevs', 'nottesla', 'autohome')
-        if site_key in need_skip_sites and (not title or title == "未知标题"):
+        if site_key in need_skip_sites and (not title or title == "未知标题" or is_error_page_title(title)):
             return None
 
         news_time = extract_time_for(soup, site_key, url)
@@ -414,6 +414,8 @@ def extract_news_content(url):
         if content:
             content = re.sub(r'\s+', ' ', content).strip()
             if len(content) < 50 or "盖世汽车产业大数据" in content:
+                content = None
+            elif is_error_page_content(content):
                 content = None
 
         return {
@@ -439,16 +441,45 @@ def process_link(link, index, total, lock, ctx: Optional[ScrapeContext] = None):
 
     with ctx.cache_lock:
         meta = ctx.list_page_meta_cache.get(link)
-    if meta and news:
-        summary = meta.get('summary', '')
-        if summary and (not news.get('content') or news.get('content') in ("无法提取内容", "无摘要")):
-            news['content'] = summary
-        elif summary and news.get('content') and news.get('content') not in ("无法提取内容", "无摘要"):
-            news['content'] = summary + news['content']
-        if (not news.get('time') or news.get('time') == "未知时间") and meta.get('time'):
-            news['time'] = meta['time']
-        if (not news.get('title') or news.get('title') == "未知标题") and meta.get('title'):
-            news['title'] = meta['title']
+
+    if meta:
+        meta_title = meta.get('title', '')
+        meta_time = meta.get('time', '')
+        meta_summary = meta.get('summary', '')
+
+        if news is None:
+            return {
+                'title': meta_title or "未知标题",
+                'time': meta_time or "未知时间",
+                'url': link,
+                'content': meta_summary or "无摘要",
+            }
+
+        title_is_invalid = (
+            not news.get('title')
+            or news.get('title') == "未知标题"
+            or is_error_page_title(news.get('title'))
+        )
+        if title_is_invalid and meta_title:
+            news['title'] = meta_title
+
+        time_is_invalid = (
+            not news.get('time')
+            or news.get('time') == "未知时间"
+        )
+        if time_is_invalid and meta_time:
+            news['time'] = meta_time
+
+        content_is_invalid = (
+            not news.get('content')
+            or news.get('content') in ("无法提取内容", "无摘要")
+            or is_error_page_content(news.get('content'))
+        )
+        if meta_summary:
+            if content_is_invalid:
+                news['content'] = meta_summary
+            else:
+                news['content'] = meta_summary + news['content']
 
     return news
 
