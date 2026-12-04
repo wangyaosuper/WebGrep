@@ -872,13 +872,23 @@ def _insideevs_list_extract(soup, base_url, seen_urls, excluded_keywords, case_i
                 if news_time == "未知时间":
                     raw_time = time_elem.get_text().strip()
                     if raw_time:
-                        news_time = raw_time
+                        parsed = _parse_american_month_date(raw_time)
+                        if parsed:
+                            news_time = parsed
+                        else:
+                            rel_str, _ = _parse_relative_time_to_absolute(raw_time)
+                            news_time = rel_str or raw_time
             if news_time == "未知时间":
                 for cls in ["meta", "date", "time"]:
                     for el in article.find_all(class_=re.compile(r"\b" + cls + r"\b", re.I)):
                         text = el.get_text(" ", strip=True)
                         if text and ("ago" in text.lower() or re.search(r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", text, re.I)):
-                            news_time = text
+                            parsed = _parse_american_month_date(text)
+                            if parsed:
+                                news_time = parsed
+                            else:
+                                rel_str, _ = _parse_relative_time_to_absolute(text)
+                                news_time = rel_str or text
                             break
                     if news_time != "未知时间":
                         break

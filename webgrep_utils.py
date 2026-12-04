@@ -20,8 +20,23 @@ _LONG_DATE_RE = re.compile(
     , re.I
 )
 
+# Matches 'Nov 26' or 'Nov 26, 3:33am' — no year. Used when the page omits the
+# year (e.g. InsideEVs list/detail <time> text). Year is inferred relative to
+# "now" with a rollover guard so 'Dec 31' in January maps to last year.
+_MONTH_NAME_GROUP = (
+    r'January|February|March|April|May|June|July|August|September|October|'
+    r'November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec'
+)
+_SHORT_DATE_NO_YEAR_RE = re.compile(
+    r'(?P<month>' + _MONTH_NAME_GROUP + r')\s+(?P<day>\d{1,2})'
+    r'(?:,?\s+(?P<hour>\d{1,2}):(?P<minute>\d{2})\s*(?P<ampm>[AP]M))?',
+    re.I,
+)
+
 _RELATIVE_TIME_RE = re.compile(
-    r'^\s*(?P<num>\d+|a|an)\s+(?P<unit>second|minute|hour|day|week|month|year)s?\s+ago\s*$',
+    r'^\s*(?P<num>\d+|a|an)\s*'
+    r'(?P<unit>seconds?|minutes?|hours?|days?|weeks?|months?|years?|'
+    r'secs?|mins?|hrs?|h|m|s|d|w|mo|y)\s+ago\s*$',
     re.I
 )
 
@@ -55,34 +70,77 @@ def _parse_news_time_str(news_time_str):
     return None
 
 
-def _parse_american_month_date(text):
+def _parse_american_month_date(text, now=None):
     """Parse 'August 07, 2026  04:01 PM EDT' / 'August 07, 2026' style strings.
+
+    Also supports year-less forms like 'Nov 26' or 'Nov 26, 3:33am' (used by
+    InsideEVs). When the year is absent it is inferred from ``now`` with a
+    rollover guard: if the parsed month is ahead of ``now``'s month, the date
+    is assumed to belong to the previous year.
 
     Returns datetime formatted string (YYYY-MM-DD or YYYY-MM-DD HH:MM), or None.
     """
     if not text:
         return None
-    m = _LONG_DATE_RE.search(re.sub(r'\s+', ' ', text.strip()))
-    if not m:
-        return None
-    month_s, day_s, year_s, hour_s, minute_s, ampm_s = m.groups()
-    mnum = _MONTH_NAME_TO_NUM.get(month_s.lower())
-    if not mnum:
-        return None
-    day = int(day_s)
-    year = int(year_s)
-    try:
-        if hour_s:
-            hour = int(hour_s)
-            minute = int(minute_s or 0)
-            if (ampm_s or '').lower() == 'pm' and hour < 12:
-                hour += 12
-            if (ampm_s or '').lower() == 'am' and hour == 12:
-                hour = 0
-            return datetime(year, mnum, day, hour, minute).strftime('%Y-%m-%d %H:%M')
-        return datetime(year, mnum, day).strftime('%Y-%m-%d')
-    except ValueError:
-        return None
+    if now is None:
+        now = datetime.now()
+    cleaned = re.sub(r'\s+', ' ', text.strip())
+
+    m = _LONG_DATE_RE.search(cleaned)
+    if m:
+        month_s, day_s, year_s, hour_s, minute_s, ampm_s = m.groups()
+        mnum = _MONTH_NAME_TO_NUM.get(month_s.lower())
+        if not mnum:
+            return None
+        day = int(day_s)
+        year = int(year_s)
+        try:
+            if hour_s:
+                hour = int(hour_s)
+                minute = int(minute_s or 0)
+                if (ampm_s or '').lower() == 'pm' and hour < 12:
+                    hour += 12
+                if (ampm_s or '').lower() == 'am' and hour == 12:
+                    hour = 0
+                return datetime(year, mnum, day, hour, minute).strftime('%Y-%m-%d %H:%M')
+            return datetime(year, mnum, day).strftime('%Y-%m-%d')
+        except ValueError:
+            return None
+
+    # Year-less form: 'Nov 26' / 'Nov 26, 3:33am'
+    m2 = _SHORT_DATE_NO_YEAR_RE.search(cleaned)
+    if m2:
+        month_s = m2.group('month')
+        day_s = m2.group('day')
+        hour_s = m2.group('hour')
+        minute_s = m2.group('minute')
+        ampm_s = m2.group('ampm')
+        mnum = _MONTH_NAME_TO_NUM.get(month_s.lower())
+        if not mnum:
+            return None
+        day = int(day_s)
+        year = now.year
+        # Rollover guard: if the page shows a future month relative to today,
+        # it must belong to the previous year (news listings never show future
+        # articles).
+        if mnum > now.month:
+            year -= 1
+        elif mnum == now.month and day > now.day:
+            year -= 1
+        try:
+            if hour_s:
+                hour = int(hour_s)
+                minute = int(minute_s or 0)
+                if (ampm_s or '').lower() == 'pm' and hour < 12:
+                    hour += 12
+                if (ampm_s or '').lower() == 'am' and hour == 12:
+                    hour = 0
+                return datetime(year, mnum, day, hour, minute).strftime('%Y-%m-%d %H:%M')
+            return datetime(year, mnum, day).strftime('%Y-%m-%d')
+        except ValueError:
+            return None
+
+    return None
 
 
 def _parse_date_from_autonews_url_slug(url, default_year=None):
@@ -155,6 +213,14 @@ def _parse_relative_time_to_absolute(text, now=None):
     if m:
         num_s = m.group('num').lower()
         unit = m.group('unit').lower()
+        # Normalize plural ("hours") and abbreviated ("h", "hr", "m") unit forms
+        _unit_aliases = {
+            'sec': 'second', 'secs': 'second', 's': 'second',
+            'min': 'minute', 'mins': 'minute', 'm': 'minute',
+            'hr': 'hour', 'hrs': 'hour', 'h': 'hour',
+            'd': 'day', 'w': 'week', 'mo': 'month', 'y': 'year',
+        }
+        unit = _unit_aliases.get(unit, unit.rstrip('s'))
         if num_s in ('a', 'an'):
             num = 1
         else:
@@ -437,26 +503,28 @@ def parse_time_filter(time_str, end_of_day=False):
 def is_news_after_time(news_time_str, filter_time):
     """Return True if news_time_str is on or after filter_time.
 
-    Unknown or unparsable timestamps are treated as "pass" (keep the news).
+    Unknown or unparsable timestamps are treated as "fail" (drop the news).
+    When a user explicitly passes ``--after``, a news item whose date cannot be
+    determined must not pass the filter — otherwise stale articles leak in.
     """
     if not filter_time:
         return True
     news_time = _parse_news_time_str(news_time_str)
     if not news_time:
-        return True
+        return False
     return news_time >= filter_time
 
 
 def is_news_before_time(news_time_str, filter_time):
     """Return True if news_time_str is on or before filter_time.
 
-    Unknown or unparsable timestamps are treated as "pass" (keep the news).
+    Unknown or unparsable timestamps are treated as "fail" (drop the news).
     """
     if not filter_time:
         return True
     news_time = _parse_news_time_str(news_time_str)
     if not news_time:
-        return True
+        return False
     return news_time <= filter_time
 
 
