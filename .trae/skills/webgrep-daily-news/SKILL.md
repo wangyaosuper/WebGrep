@@ -30,13 +30,10 @@ WebGrep 是智能驾驶行业的新闻抓取 + LLM 分析系统，本仓库根�
 
 ## 步骤
 
-### 0. 新一天开始时：先清空 cache
-`script_for_my_work/cache/` 里保留着上一天的 webarchive。**在每一天开始时清空它**，再等用户存入当天的新 webarchive。
-
-只在**新一天开始时**清空；**收尾时绝不清空**（原因见步骤 4）。
-
 ### 1. 确认 webarchive 已就位
 用户在 Safari 手动将各站点存为 webarchive 并放入 `script_for_my_work/cache/`。运行前确认该目录非空；为空则提示用户先保存网页。
+
+**任何阶段都不要清空 `cache/`**：里面存的就是待分析的 webarchive 源文件。
 
 ### 2. 抓取 + 分析 + 出报告
 在仓库根目录执行（日期换成昨天）：
@@ -70,7 +67,7 @@ python script_for_my_work/auto_grep_analysis.py 2026-12-22 \
 ### 4. 收尾（不要清空 cache）
 1. 删除 `script_for_my_work/work/*.zip`（发邮件用的中间件，用完即弃）。
 2. 将整个 `script_for_my_work/work/` 移动到 `archive/daily/work.daily@<昨天短日期>/`，如 `work.daily@261222`。
-3. **不要清空 `cache/`**：保留一天的 webarchive，便于用户发现报告有问题后用同一批文件重新生成报告。清空留到下一次（步骤 0）再做。
+3. **不要清空 `cache/`**：里面的 webarchive 是分析源文件，任何时候都不清理，便于用户发现报告有问题时用同一批文件重做报告。
 
 ## 范围
 
