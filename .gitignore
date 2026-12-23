@@ -1,0 +1,20 @@
+# === macOS Finder 生成 ===
+.DS_Store
+script_for_my_work/.DS_Store
+
+# === Trae IDE / LLM workspace ===
+.trae/
+
+# === Python bytecode caches ===
+__pycache__/
+script_for_my_work/__pycache__/
+*.pyc
+
+# === User listed exclusion dirs ===
+archive/
+notgood_version/
+script_for_my_work/cache/
+script_for_my_work/trash/
+script_for_my_work/work/
+test_script/
+work/
