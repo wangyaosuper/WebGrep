@@ -71,7 +71,9 @@ python script_for_my_work/auto_grep_analysis.py 2026-12-22 \
 2. 按 `qq-mail-sender` skill 的流程发送，本流程固定使用：
    - 收件人：`york.wangyao@huawei.com`、`13951715861@139.com`、`1658522334@qq.com`
    - 主题：`产业每日发布.<yymmdd>`，如 `产业每日发布.261224`
-   - 先 `--check` 校验登录 → 生成预览 → 把**收件人 / 主题 / 正文**给用户过目确认 → 加 `--confirm-send` 发送。
+   - 正文：上面的摘录文本
+   - **附件（共 3 个，用 `--attach` 逐个传入，缺任何一个即为错发）**：`work/产业每日发布.<yymmdd>.md`、`work/产业每日发布.<yymmdd>.pdf`、`work/dedup_news_output_*.txt.zip`
+   - 先 `--check` 校验登录 → 生成预览（确认 Attach 一栏出现上述 3 个附件）→ 把**收件人 / 主题 / 正文 / 附件**给用户过目确认 → 加 `--confirm-send` 发送。
 3. **禁止未经用户确认直接发送。**
 
 ### 5. 收尾（不要清空 cache）
